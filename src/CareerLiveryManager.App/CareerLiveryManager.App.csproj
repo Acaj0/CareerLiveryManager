@@ -30,7 +30,7 @@
     <Version>1.3.5</Version>
     <!-- BETA build number, shown in the footer ("vB01") and used for the zip name. The beta doesn't
          auto-update; Version above only records the stable release it is based on. -->
-    <InformationalVersion>B01</InformationalVersion>
+    <InformationalVersion>B02</InformationalVersion>
     <!-- Without this, the .NET SDK appends "+<git commit sha>" to InformationalVersion
          automatically whenever the project is inside a git repo, which would show up
          as "v1.1.0+abc1234..." in the footer. -->

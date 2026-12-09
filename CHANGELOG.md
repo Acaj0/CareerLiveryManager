@@ -2,6 +2,9 @@
 
 This file always lists every release, newest first, with a link to that version's full notes in [`docs/changelog/`](docs/changelog). Bookmark this page - it's the one link that always shows the current state.
 
+## [vB02 (beta)](docs/changelog/vB02.md)
+- Experimental, `beta-b787` branch: Asobo 787-10 liveries get the Career priority recipe and the missing model parts filled in. Other aircraft unchanged.
+
 ## [vB01 (beta)](docs/changelog/vB01.md)
 - Experimental, `beta` branch only: simple aircraft that aren't downloaded are listed and can get a livery.
 
