@@ -1,6 +1,8 @@
 # Doing it manually (without the app)
 
-This is the exact recipe **Career Livery Manager** automates. If you'd rather do it by hand, or want to understand what the app is doing before running it, follow these steps.
+> **Read this first.** This guide describes the **standard recipe**, which is what the app uses for most aircraft. It is **not** a universal procedure: aircraft with Career activities (Cessna 172, Caravan, 737 MAX, AT-802, H125, XCub, CL-415, ES-30) and a few others (Citation X, A320neo, A321, LVFR A330-900, PC-12 NGX, Asobo 787-10) are handled differently. Check the [aircraft index](aircraft/README.md) and [How it works](HOW_IT_WORKS.md) before following the steps below for your aircraft.
+
+This is the standard recipe **Career Livery Manager** automates. If you'd rather do it by hand, or want to understand what the app is doing before running it, follow these steps.
 
 **Requirements:** the livery you want to use must ship with a `livery.cfg` file (the modern MSFS format). Liveries in the old texture-only format (no `livery.cfg`) are not supported by this technique.
 

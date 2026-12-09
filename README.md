@@ -48,7 +48,7 @@ If you want this amazing livery from TimHH, you can have it in your career!
 - *Options > Export diagnostic report* creates a single `.zip` to attach to a bug report. Nothing is uploaded and your Windows user name is hidden by default.
 - Works with both the **Steam** and **Microsoft Store (OneStore)** builds of MSFS 2024.
 
-Prefer doing this by hand, or want to understand the mechanism first? See the [manual step-by-step guide](docs/MANUAL_GUIDE.md).
+Prefer doing this by hand, or want to understand the mechanism first? See [How it works](docs/HOW_IT_WORKS.md) and the [manual step-by-step guide](docs/MANUAL_GUIDE.md). The manual guide covers the **standard recipe**, which fits most aircraft but not all: the aircraft that work differently (737 MAX, Caravan, C172, Citation X, some Airbus and others) are documented one by one in [docs/aircraft](docs/aircraft/README.md).
 
 ## How it works, in short
 
