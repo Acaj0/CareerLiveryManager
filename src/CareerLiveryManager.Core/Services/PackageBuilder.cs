@@ -304,6 +304,8 @@ public sealed class PackageBuilder
             {
                 CopySameVendorSiblingFolders(drDest, request.Source.DrFolderPath!, vendorDestDir, notes);
             }
+
+            BackfillBoeing787Parts(request, drDest, notes);
         }
         else
         {
@@ -322,6 +324,8 @@ public sealed class PackageBuilder
             {
                 CopySameVendorSiblingFolders(dest, request.Source.BaseFolderPath, vendorDestDir, notes);
             }
+
+            BackfillBoeing787Parts(request, dest, notes);
         }
 
         File.WriteAllText(Path.Combine(packageFolder, "manifest.json"), BuildManifestJson(request.Aircraft.Title, request.Activity, request.Aircraft.SimObjectName));
@@ -1086,7 +1090,20 @@ public sealed class PackageBuilder
         "microsoft-a320neo",
         "microsoft-a321",
         "a330-900", // LVFR A339
+        Boeing787SimObjectName,
     };
+
+    /// <summary>
+    /// Asobo 787-10 (beta B02). Its official liveries are not just textures: each one ships its own
+    /// model.* meshes (airframe, tail, gear...). Texture-only third-party liveries were reported
+    /// ignored in Career, while ones that carry a model.* folder work. Two experiments, only here:
+    /// the Career priority recipe above, and the missing-part backfill the 737 MAX uses (official
+    /// parts copied invisible). See <see cref="BackfillBoeing787Parts"/>.
+    /// </summary>
+    private const string Boeing787SimObjectName = "asobo_b787";
+
+    /// <summary>The official 787 livery whose model.* set is complete (airframe, tail, all gear).</summary>
+    private const string Boeing787DonorFolderName = "boeing";
 
     private const string AirbusDressingCodes = "COF-PCC, PRC-PCC"; // passenger transport, airliner charter
     private const string AirbusLicenceTag = "Licence_Airline";
@@ -1104,6 +1121,22 @@ public sealed class PackageBuilder
     private static string WinningLiveryDisplayName(string simObjectName, string folderName) =>
         (CareerPriorityAirbusSimObjects.Contains(simObjectName) ? "!000 " : "!") + StripLeadingBang(folderName);
 
+    /// <summary>
+    /// 787 only: gives a texture-only livery the model.* parts it lacks, copied from the official
+    /// "boeing" livery with every material invisible (same mechanism as the 737 MAX backfill), so
+    /// Career sees a livery with its own model set. Parts the livery already has are left alone.
+    /// </summary>
+    private static void BackfillBoeing787Parts(ApplyLiveryRequest request, string winningDest, List<string> notes)
+    {
+        if (!string.Equals(request.Aircraft.SimObjectName, Boeing787SimObjectName, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var donor = Path.Combine(request.Aircraft.VendorPath, Boeing787DonorFolderName);
+        FillMissingOfficialActivityFiles(winningDest, donor, donor, new HashSet<string>(StringComparer.OrdinalIgnoreCase), notes, backfillLooseFiles: false);
+    }
+
     private void AddCareerPriorityTags(string simObjectName, string liveryCfgPath, List<string> notes)
     {
         if (!CareerPriorityAirbusSimObjects.Contains(simObjectName))
@@ -1112,7 +1145,7 @@ public sealed class PackageBuilder
         }
 
         _cfgEditor.SetCareerActivityTags(liveryCfgPath, AirbusDressingCodes, AirbusLicenceTag);
-        notes.Add($"Airbus: added the Career tags (Freelance, {AirbusLicenceTag}; {AirbusDressingCodes}) and the '000' sort prefix to the winning livery.");
+        notes.Add($"{(string.Equals(simObjectName, Boeing787SimObjectName, StringComparison.OrdinalIgnoreCase) ? "Boeing 787" : "Airbus")}: added the Career tags (Freelance, {AirbusLicenceTag}; {AirbusDressingCodes}) and the '000' sort prefix to the winning livery.");
     }
 
     private void CollectPlannedFiles(ApplyLiveryRequest request, List<PlannedFile> files)

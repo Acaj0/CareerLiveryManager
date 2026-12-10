@@ -35,6 +35,7 @@ A few aircraft need extra work on top of layer 1 or 2. Each fix is **gated on th
 | Cessna 172 | G1000 liveries borrow paint from the analog-gauge C172 | [C172](aircraft/cessna-172.md) |
 | Cessna Citation X | All aircraft versions of a livery are installed together | [Citation X](aircraft/cessna-citation-x.md) |
 | A320neo, A321, LVFR A330-900 | `!000000000_` folder, `!000` name and Career tags | [Airbus](aircraft/airbus-priority.md) |
+| Asobo 787-10 | `!000000000_` folder and Career tags, plus an invisible backfill of missing parts | [787-10](aircraft/asobo-787-10.md) |
 | Pilatus PC-12 NGX | One livery for the whole aircraft (per-role entries were removed) | [PC-12 NGX](aircraft/pilatus-pc12-ngx.md) |
 
 ## What the app never does
@@ -50,4 +51,3 @@ A few aircraft need extra work on top of layer 1 or 2. Each fix is **gated on th
 Work that is not in the stable release lives on separate branches and is described there, not here:
 
 - [`beta`](https://github.com/Acaj0/CareerLiveryManager/tree/beta): liveries for simple aircraft that are not downloaded.
-- [`beta-b787`](https://github.com/Acaj0/CareerLiveryManager/tree/beta-b787): a test for texture-only liveries on the Asobo 787-10.

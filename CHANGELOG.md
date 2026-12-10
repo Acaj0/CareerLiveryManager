@@ -2,6 +2,9 @@
 
 This file always lists every release, newest first, with a link to that version's full notes in [`docs/changelog/`](docs/changelog). Bookmark this page - it's the one link that always shows the current state.
 
+## [v1.3.6](docs/changelog/v1.3.6.md)
+- Fixed: Asobo Boeing 787-10 liveries are now picked in Career. The livery gets the Career priority and the model parts it lacks are filled in (invisible). Apply your 787 livery again after updating. Other aircraft are unchanged.
+
 ## [v1.3.5](docs/changelog/v1.3.5.md)
 - Changed: on the A320neo, A321 and LVFR A330-900, the livery is installed with a `!000` prefix and the Career tags, so Career should pick it over others - not yet confirmed in-game. Apply your livery again after updating. Other aircraft are unchanged.
 

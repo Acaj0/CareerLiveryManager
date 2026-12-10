@@ -13,7 +13,7 @@ If your aircraft is not in the table below, it uses the standard recipe. "Tested
 | [Cessna Citation X](cessna-citation-x.md) | `c750` | Standard, all versions together | Fixed in v1.3.4 |
 | [Airbus A320neo, A321, LVFR A330-900](airbus-priority.md) | `microsoft-a320neo`, `microsoft-a321`, `a330-900` | Standard + `!000000000_` prefix and Career tags | Partly confirmed |
 | [Pilatus PC-12 NGX](pilatus-pc12-ngx.md) | `microsoft_pc12_ngx` | Standard (single livery) | Tested |
-| [Asobo 787-10](asobo-787-10.md) | `asobo_b787` | Standard | **Known issue**, under test |
+| [Asobo 787-10](asobo-787-10.md) | `asobo_b787` | `!000000000_` prefix and Career tags + invisible part backfill | Fixed in v1.3.6 |
 
 ## Aircraft that are not downloaded
 
