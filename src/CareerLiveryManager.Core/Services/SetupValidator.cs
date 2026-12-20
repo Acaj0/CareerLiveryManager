@@ -251,7 +251,12 @@ public sealed class SetupValidator
         var expectedCommunity = Path.Combine(root, "Community");
         var expectedOfficialRoot = Path.Combine(root, "Official2024");
 
-        var communityDiffers = !SamePath(community, expectedCommunity);
+        // A Community folder that sits in MSFS's own packages root under another name (e.g. "Community2024")
+        // while no plain "Community" folder exists there is not "somewhere else": MSFS has nothing else to load.
+        var communityRenamedInRoot = !Directory.Exists(expectedCommunity) &&
+            Directory.Exists(community) &&
+            SamePath(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(community)) ?? string.Empty, root);
+        var communityDiffers = !SamePath(community, expectedCommunity) && !communityRenamedInRoot;
         var officialDiffers = !(SamePath(official, expectedOfficialRoot) || IsInside(official, expectedOfficialRoot));
         if (!communityDiffers && !officialDiffers)
         {

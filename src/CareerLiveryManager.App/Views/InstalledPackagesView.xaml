@@ -89,6 +89,19 @@
                                 </StackPanel>
                                 <TextBlock Text="{Binding PackageFolder}" Foreground="{StaticResource TextMutedBrush}" FontFamily="{StaticResource MonoFont}" FontSize="10"
                                            Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding PackageFolder}"/>
+                                <!-- "Not working in Career?" - pushes the livery up the order the game seems to use. Not for Career-role packages. -->
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding CanRaisePriority, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding PriorityText}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                    <Button Content="Not working? Raise priority" Style="{StaticResource CompactButton}" Margin="0,0,8,0"
+                                            ToolTip="Another livery for this aircraft may be showing instead of yours. This moves yours up the list the game uses. Close MSFS first, then restart it."
+                                            IsEnabled="{Binding CanRaise}"
+                                            Command="{Binding DataContext.RaisePriorityCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                            CommandParameter="{Binding}"/>
+                                    <Button Content="Reset" Style="{StaticResource CompactButton}"
+                                            IsEnabled="{Binding CanReset}"
+                                            Command="{Binding DataContext.ResetPriorityCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                            CommandParameter="{Binding}"/>
+                                </StackPanel>
                             </StackPanel>
 
                             <!-- Row actions. Removing asks first, inside the card, so nothing is deleted by one stray click. -->

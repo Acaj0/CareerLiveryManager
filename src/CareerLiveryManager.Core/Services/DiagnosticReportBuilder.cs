@@ -61,6 +61,7 @@ public sealed class DiagnosticReportBuilder
         "Your Official and Community folder paths and the setup check results",
         "The InstalledPackagesPath line from MSFS's UserCfg.opt (never the rest of that file)",
         "The aircraft the app detected and their Career activities",
+        "The name, package, creator and required_tags of every livery in your Community folder (names only, no files)",
         "For each package this app created: its manifest.json, file list with sizes, and the text of every livery.cfg and texture.cfg",
         "The last 7 days (at most 2 MB) of the app's log",
     ];
@@ -68,7 +69,7 @@ public sealed class DiagnosticReportBuilder
     public static readonly IReadOnlyList<string> NeverIncludedItems =
     [
         "Textures, models or any other binary file",
-        "Your livery downloads or any package this app didn't create",
+        "The files of your livery downloads or of any package this app didn't create",
         "Nothing is uploaded anywhere - you choose where the file goes",
     ];
 
@@ -96,6 +97,8 @@ public sealed class DiagnosticReportBuilder
                 AddText(zip, "setup-validation.txt", BuildValidationText(data), redactor);
                 AddText(zip, "usercfg-packages-path.txt", BuildUserCfgText(request.UserCfg), redactor);
                 AddText(zip, "aircraft.txt", BuildAircraftText(data), redactor);
+                AddText(zip, "community-liveries.txt", BuildCommunityLiveriesText(request), redactor);
+                AddText(zip, "livery-ranking.txt", BuildRankingText(request, data), redactor);
                 AddInstalledPackages(zip, data, redactor);
                 AddText(zip, "app.log", ReadLog(request.LogDirectory, request.Now), redactor);
             }
@@ -224,6 +227,89 @@ public sealed class DiagnosticReportBuilder
             ? "UserCfg.opt was not found or has no InstalledPackagesPath.\n"
             : $"InstalledPackagesPath \"{userCfg.InstalledPackagesPath}\"\n(read from: {userCfg.UserCfgPath} - {userCfg.Storefront})\n";
 
+    /// <summary>A Community folder full of liveries must not make the report huge.</summary>
+    private const int MaxLiveryLines = 1500;
+
+    /// <summary>
+    /// Every loose livery in Community, per aircraft, in folder-name order (the order that tends to decide
+    /// which one wins), with the package it comes from. Starts each aircraft this app has a package for with
+    /// the conflicts: other packages' liveries, and how many of them sort before this app's.
+    /// </summary>
+    private static string BuildCommunityLiveriesText(DiagnosticReportRequest request)
+    {
+        var communityPath = request.Config.CommunityPath;
+        if (string.IsNullOrEmpty(communityPath))
+        {
+            return "No Community folder is configured.\n";
+        }
+
+        var all = new CompetingLiveryScanner().ListCommunityLiveries(communityPath);
+        if (all.Count == 0)
+        {
+            return "No loose liveries were found in Community.\n";
+        }
+
+        var sb = new StringBuilder();
+        var lines = 0;
+        // Aircraft this app touched come first, so the cap never cuts them off.
+        foreach (var group in all.GroupBy(e => e.SimObjectName, StringComparer.OrdinalIgnoreCase)
+                     .OrderByDescending(g => g.Any(e => e.IsCareerLiveryManager))
+                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var entries = group.OrderBy(e => e.Folder, StringComparer.OrdinalIgnoreCase).ToList();
+            sb.AppendLine($"== {group.Key}: {entries.Count} liveries");
+
+            foreach (var mine in entries.Where(e => e.IsCareerLiveryManager))
+            {
+                var others = entries.Where(e => !e.IsCareerLiveryManager)
+                    .Where(e => mine.Coverage is null || e.Coverage is null || e.Coverage.CoveredVersions.Any(mine.Coverage.CoveredVersions.Contains))
+                    .ToList();
+                if (others.Count > 0)
+                {
+                    var before = others.Count(e => string.Compare(e.Folder, mine.Folder, StringComparison.OrdinalIgnoreCase) < 0);
+                    sb.AppendLine($"  CONFLICT: '{mine.Folder}' (made by this app) shares the aircraft{(mine.Coverage is null ? string.Empty : " version")} with {others.Count} livery(ies) from other packages; {before} of them sort before it.");
+                }
+            }
+
+            foreach (var e in entries)
+            {
+                if (lines++ >= MaxLiveryLines)
+                {
+                    sb.AppendLine($"... list cut at {MaxLiveryLines} liveries ({all.Count} in total).");
+                    return sb.ToString();
+                }
+
+                sb.AppendLine($"  folder='{e.Folder}' name='{e.Name}' creator-folder='{e.Vendor}' package='{e.PackageFolderName}' " +
+                              $"package-creator='{e.PackageCreator}' required_tags='{e.RequiredTags}'" +
+                              (e.Coverage is null ? string.Empty : $" covers={e.Coverage.Display}"));
+            }
+
+            sb.AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    private static string BuildRankingText(DiagnosticReportRequest request, ReportData data) =>
+        LiveryRanking.Build(
+            data.Aircraft ?? Array.Empty<AircraftInfo>(),
+            string.IsNullOrEmpty(request.Config.CommunityPath)
+                ? Array.Empty<CommunityLiveryEntry>()
+                : new CompetingLiveryScanner().ListCommunityLiveries(request.Config.CommunityPath));
+
+    private static string ReadPackageVersion(string manifestPath)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(ReadShared(manifestPath));
+            return doc.RootElement.TryGetProperty("package_version", out var el) ? el.ToString() : "?";
+        }
+        catch (Exception)
+        {
+            return "?";
+        }
+    }
+
     private static string BuildAircraftText(ReportData data)
     {
         if (data.Aircraft is null)
@@ -237,7 +323,7 @@ public sealed class DiagnosticReportBuilder
             var activities = aircraft.Activities.Count == 0
                 ? "none"
                 : string.Join(", ", aircraft.Activities.Select(a => $"{a.ActivityKey}={a.OfficialFolderName}"));
-            sb.AppendLine($"{aircraft.Title} | simobject={aircraft.SimObjectName} | vendor={aircraft.VendorName} | activities: {activities}");
+            sb.AppendLine($"{aircraft.Title} | simobject={aircraft.SimObjectName} | vendor={aircraft.VendorName} | package version={ReadPackageVersion(aircraft.ManifestPath)} | activities: {activities}");
         }
 
         if (data.Aircraft.Count == 0)

@@ -43,6 +43,8 @@ public sealed class InstalledPackagesManager
                 var activityKey = GetString(root, "career_activity");
                 var activityDisplay = GetString(root, "career_activity_display");
                 var activityFolder = GetString(root, "career_activity_folder");
+                var variantKey = GetString(root, "career_variant");
+                var variantDisplay = GetString(root, "career_variant_display");
 
                 // Older packages (pre-activity-system) don't have "career_simobject" saved -
                 // fall back to the old folder-enumeration guess for those.
@@ -60,6 +62,9 @@ public sealed class InstalledPackagesManager
                     ThumbnailPath = FindThumbnail(packageFolder, simObjectName, activityFolder),
                     ActivityKey = activityKey,
                     ActivityDisplayName = activityDisplay,
+                    VariantKey = variantKey ?? string.Empty,
+                    VariantDisplay = variantDisplay ?? string.Empty,
+                    PriorityLevel = root.TryGetProperty("career_priority_level", out var levelEl) && levelEl.TryGetInt32(out var level) ? level : 0,
                 });
             }
             catch (JsonException)

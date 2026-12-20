@@ -66,7 +66,6 @@ public sealed class AirbusSortNameTests
     }
 
     [Theory]
-    [InlineData("microsoft-a330")]
     [InlineData("asobo_longitude")]
     [InlineData("microsoft_pc24")]
     [InlineData("microsoft_sf50")]

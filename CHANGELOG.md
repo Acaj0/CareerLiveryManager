@@ -2,6 +2,9 @@
 
 This file always lists every release, newest first, with a link to that version's full notes in [`docs/changelog/`](docs/changelog). Bookmark this page - it's the one link that always shows the current state.
 
+## [v1.3.7](docs/changelog/v1.3.7.md)
+- Added: "Not working? Raise priority" button on the Installed packages screen; SkySim DC-9 (4 models), ATR roles, Saab 340B passenger/cargo and A330/MD-11 per-version packages; invisible part fill-in for the ES-30 and Cessna 172. Fixed: ATR cargo tags, leftover ATR packages, false Community-folder warning. Apply your liveries again after updating.
+
 ## [v1.3.6](docs/changelog/v1.3.6.md)
 - Fixed: Asobo Boeing 787-10 liveries are now picked in Career. The livery gets the Career priority and the model parts it lacks are filled in (invisible). Apply your 787 livery again after updating. Other aircraft are unchanged.
 

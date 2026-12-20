@@ -116,6 +116,10 @@
                            Visibility="{Binding SourceProblemMessage, Converter={StaticResource StringToVisibility}}"/>
             <local:Callout Margin="0,0,0,20" Text="{Binding AircraftWarning}"
                            Visibility="{Binding AircraftWarning, Converter={StaticResource StringToVisibility}}"/>
+            <local:Callout Margin="0,0,0,20" Text="{Binding OrderWarning}"
+                           Visibility="{Binding OrderWarning, Converter={StaticResource StringToVisibility}}"/>
+            <local:Callout Margin="0,0,0,20" Text="{Binding VariantNote}"
+                           Visibility="{Binding VariantNote, Converter={StaticResource StringToVisibility}}"/>
         </StackPanel>
 
         <TextBlock Grid.Row="4" Text="{Binding StatusMessage}" Foreground="{Binding StatusMessageColor}" TextWrapping="Wrap" Margin="0,0,0,20"

@@ -54,22 +54,18 @@ public sealed class AircraftScanner
 
             title ??= Path.GetFileName(packageFolder);
 
-            var liveriesDir = FindLiveriesFolder(packageFolder);
-            if (liveriesDir is null)
-            {
-                continue;
-            }
+            var liveriesDirs = FindLiveriesFolders(packageFolder);
+            var severalModels = liveriesDirs.Count > 1;
 
-            var simObjectName = Path.GetFileName(Path.GetDirectoryName(liveriesDir)!);
-
-            foreach (var vendorDir in Directory.EnumerateDirectories(liveriesDir))
+            foreach (var (liveriesDir, vendorDir) in liveriesDirs.SelectMany(l => Directory.EnumerateDirectories(l).Select(v => (l, v))))
             {
+                var simObjectName = Path.GetFileName(Path.GetDirectoryName(liveriesDir)!);
                 var vendorName = Path.GetFileName(vendorDir);
                 var contentInfoThumbnail = FindContentInfoThumbnail(packageFolder);
 
                 candidates.Add(new Candidate
                 {
-                    Title = title,
+                    Title = DescribeTitle(title, simObjectName, vendorName, severalModels),
                     PackageFolder = packageFolder,
                     ManifestPath = manifestPath,
                     SimObjectName = simObjectName,
@@ -126,17 +122,54 @@ public sealed class AircraftScanner
         return result;
     }
 
-    private static string? FindLiveriesFolder(string packageFolder)
+    /// <summary>Every "liveries" folder of the package: one per aircraft model. Most packages have one;
+    /// some hold several models (SkySim's DC-9: DC-9-10, -10F, -30, -30F), each listed on its own.</summary>
+    private static IReadOnlyList<string> FindLiveriesFolders(string packageFolder)
     {
         try
         {
-            return Directory.EnumerateDirectories(packageFolder, "*", SearchOption.AllDirectories)
-                .FirstOrDefault(dir => string.Equals(Path.GetFileName(dir), "liveries", StringComparison.OrdinalIgnoreCase));
+            var all = Directory.EnumerateDirectories(packageFolder, "*", SearchOption.AllDirectories)
+                .Where(dir => string.Equals(Path.GetFileName(dir), "liveries", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var models = all
+                .Where(dir => string.Equals(Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(dir))), "airplanes", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            return models.Count > 0 ? models : all.Take(1).ToList();
         }
         catch (UnauthorizedAccessException)
         {
-            return null;
+            return [];
         }
+    }
+
+    /// <summary>Tells apart entries that would otherwise show the same aircraft title.</summary>
+    private static string DescribeTitle(string title, string simObjectName, string vendorName, bool severalModels)
+    {
+        // TFDi MD-11: four official creator folders, one per painter and engine.
+        if (string.Equals(simObjectName, "tfdi_design_md-11", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = vendorName.Split('_');
+            if (parts.Length == 2 && parts[1].ToLowerInvariant() is "ge" or "pw")
+            {
+                var painter = char.ToUpperInvariant(parts[0][0]) + parts[0][1..];
+                return $"{title} · {parts[1].ToUpperInvariant()} engine · {painter}";
+            }
+        }
+
+        if (!severalModels)
+        {
+            return title;
+        }
+
+        var model = simObjectName.ToLowerInvariant() switch
+        {
+            "skysim_dc91" => "DC-9-10",
+            "skysim_dc91f" => "DC-9-10F",
+            "skysim_dc93" => "DC-9-30",
+            "skysim_dc93f" => "DC-9-30F",
+            _ => simObjectName,
+        };
+        return $"{title} · {model}";
     }
 
     private static string? FindContentInfoThumbnail(string packageFolder)

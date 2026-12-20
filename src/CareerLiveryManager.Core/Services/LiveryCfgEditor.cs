@@ -171,6 +171,24 @@ public sealed partial class LiveryCfgEditor
         File.WriteAllLines(liveryCfgPath, lines);
     }
 
+    /// <summary>Writes (replacing any existing) a [Selection] section with the given required_tags.</summary>
+    public void SetRequiredTags(string liveryCfgPath, string requiredTags)
+    {
+        var lines = File.ReadAllLines(liveryCfgPath).ToList();
+        RemoveSection(lines, "Selection");
+
+        while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[^1]))
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+
+        lines.Add(string.Empty);
+        lines.Add("[Selection]");
+        lines.Add($"required_tags = \"{requiredTags}\"");
+
+        File.WriteAllLines(liveryCfgPath, lines);
+    }
+
     private static void RemoveSection(List<string> lines, string sectionName)
     {
         var header = SectionHeaderRegex(sectionName);

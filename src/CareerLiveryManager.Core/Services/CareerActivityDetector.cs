@@ -25,8 +25,16 @@ public sealed partial class CareerActivityDetector
     private const string GenericSlotPrefix = "official";
     private const string FreelanceMode = "freelance";
 
-    [GeneratedRegex(@"^(?<activity>[a-z]+)_(?<mode>freelance|adaptivergnl|adaptiveintl|static)_(?<num>\d+)$", RegexOptions.IgnoreCase)]
+    // An optional leading number names the aircraft version the slot belongs to (the ATR's
+    // "42600_commercial_freelance_01" / "72600_cargo_freelance_01"). Only honoured for the ATR.
+    [GeneratedRegex(@"^(?:(?<variant>\d+)_)?(?<activity>[a-z]+)_(?<mode>freelance|adaptivergnl|adaptiveintl|static)_(?<num>\d+)$", RegexOptions.IgnoreCase)]
     private static partial Regex SlotNameRegex();
+
+    private const string AtrSimObjectName = "microsoft_atr";
+
+    /// <summary>"42600" -> "ATR 42-600", "72600" -> "ATR 72-600".</summary>
+    private static string AtrVariantLabel(string variant) =>
+        variant.Length > 2 ? $"ATR {variant[..2]}-{variant[2..]}" : $"ATR {variant}";
 
     /// <summary>
     /// Activity key -> (display name, dressing_codes value, Licence_* tag).
@@ -69,7 +77,7 @@ public sealed partial class CareerActivityDetector
             return DetectPc12Activities(vendorLiveriesPath);
         }
 
-        var slotsByActivity = new Dictionary<string, List<(string FolderName, int Number)>>(StringComparer.OrdinalIgnoreCase);
+        var slotsByActivity = new Dictionary<(string Variant, string Activity), List<(string FolderName, int Number)>>();
         string? genericSlotFolder = null;
         var genericSlotNumber = int.MaxValue;
 
@@ -82,7 +90,13 @@ public sealed partial class CareerActivityDetector
                 continue;
             }
 
-            var activity = match.Groups["activity"].Value;
+            var variant = match.Groups["variant"].Success ? match.Groups["variant"].Value : string.Empty;
+            if (variant.Length > 0 && !string.Equals(simObjectName, AtrSimObjectName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue; // a version prefix means something only on the ATR; elsewhere keep ignoring such folders
+            }
+
+            var activity = match.Groups["activity"].Value.ToLowerInvariant();
             var mode = match.Groups["mode"].Value;
             var number = int.Parse(match.Groups["num"].Value);
 
@@ -105,16 +119,17 @@ public sealed partial class CareerActivityDetector
                 continue;
             }
 
-            if (!slotsByActivity.TryGetValue(activity, out var list))
+            var slotKey = (variant, activity);
+            if (!slotsByActivity.TryGetValue(slotKey, out var list))
             {
                 list = new List<(string, int)>();
-                slotsByActivity[activity] = list;
+                slotsByActivity[slotKey] = list;
             }
 
             list.Add((name, number));
         }
 
-        foreach (var (activityKey, slots) in slotsByActivity)
+        foreach (var ((variantKey, activityKey), slots) in slotsByActivity)
         {
             if (!ActivityDefinitions.TryGetValue(activityKey, out var definition))
             {
@@ -126,10 +141,12 @@ public sealed partial class CareerActivityDetector
 
             var folderName = slots.OrderBy(s => s.Number).First().FolderName;
 
+            // ATR: one entry per aircraft version, e.g. "ATR 72-600 - Cargo Transport".
+            var hasVariant = variantKey.Length > 0;
             result.Add(new AircraftActivityInfo
             {
-                ActivityKey = activityKey,
-                DisplayName = definition.DisplayName,
+                ActivityKey = hasVariant ? $"{variantKey}_{activityKey}" : activityKey,
+                DisplayName = hasVariant ? $"{AtrVariantLabel(variantKey)} - {definition.DisplayName}" : definition.DisplayName,
                 OfficialFolderName = folderName,
                 IsGenericSlot = false,
                 DressingCodes = definition.DressingCodes,

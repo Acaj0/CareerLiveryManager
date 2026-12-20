@@ -15,6 +15,7 @@ public sealed partial class InstalledPackageItem : ObservableObject
     public InstalledPackageItem(InstalledPackageInfo info)
     {
         Info = info;
+        _priorityLevel = info.PriorityLevel;
     }
 
     public InstalledPackageInfo Info { get; }
@@ -23,11 +24,22 @@ public sealed partial class InstalledPackageItem : ObservableObject
     public string AircraftSimObjectName => Info.AircraftSimObjectName;
     public string PackageFolder => Info.PackageFolder;
     public string? ThumbnailPath => Info.ThumbnailPath;
-    public bool HasActivity => Info.HasActivity;
-    public string ActivityDisplayName => Info.ActivityDisplayName;
+    // The small label under the title: the Career activity, or - for the A330 and MD-11 - the aircraft
+    // version(s) the livery is for.
+    public bool HasActivity => Info.HasActivity || Info.HasVariant;
+    public string ActivityDisplayName => Info.HasActivity ? Info.ActivityDisplayName : Info.VariantDisplay;
 
     [ObservableProperty]
     private bool _isConfirmingRemove;
+
+    [NotifyPropertyChangedFor(nameof(PriorityText), nameof(CanRaise), nameof(CanReset))]
+    [ObservableProperty]
+    private int _priorityLevel;
+
+    public bool CanRaisePriority => Info.CanRaisePriority;
+    public bool CanRaise => Info.CanRaisePriority && PriorityLevel < PriorityBooster.MaxLevel;
+    public bool CanReset => Info.CanRaisePriority && PriorityLevel > 0;
+    public string PriorityText => PriorityLevel == 0 ? "Priority: normal" : $"Priority: raised ({PriorityLevel} of {PriorityBooster.MaxLevel})";
 }
 
 public sealed partial class InstalledPackagesViewModel : ObservableObject
@@ -36,6 +48,7 @@ public sealed partial class InstalledPackagesViewModel : ObservableObject
     private readonly SimProcessChecker _simProcessChecker;
     private readonly LogService _log;
     private readonly AppConfig _config;
+    private readonly PriorityBooster _booster = new();
 
     public event EventHandler? BackRequested;
 
@@ -117,6 +130,39 @@ public sealed partial class InstalledPackagesViewModel : ObservableObject
             item.IsConfirmingRemove = false;
             StatusMessage = $"Error removing package: {ex.Message}";
             _log.Error($"Failed to remove package '{item.PackageFolder}'.", ex);
+        }
+    }
+
+    [RelayCommand]
+    private void RaisePriority(InstalledPackageItem item) => ChangePriority(item, raise: true);
+
+    [RelayCommand]
+    private void ResetPriority(InstalledPackageItem item) => ChangePriority(item, raise: false);
+
+    private void ChangePriority(InstalledPackageItem item, bool raise)
+    {
+        if (_simProcessChecker.IsSimRunning())
+        {
+            StatusMessage = "Close MSFS completely before changing a package's priority.";
+            return;
+        }
+
+        try
+        {
+            var result = raise ? _booster.Raise(item.PackageFolder) : _booster.Reset(item.PackageFolder);
+            _log.Info($"Priority {(raise ? "raise" : "reset")} for '{item.PackageFolder}': {(result.Success ? "ok" : "not done")}, level {result.Level}. {result.Message}");
+            StatusMessage = result.Success
+                ? result.Message + " Restart MSFS and check Career again."
+                : result.Message;
+            if (result.Success)
+            {
+                Reload();
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Couldn't change the priority: {ex.Message}";
+            _log.Error($"Failed to change the priority of '{item.PackageFolder}'.", ex);
         }
     }
 

@@ -52,6 +52,17 @@ public sealed class PackageBuilder
     private const string CaravanSimObjectName = "asobo_c208b";
 
     /// <summary>
+    /// The ES-30: a livery that doesn't cover the official slot's model parts (airframe, tail) left the
+    /// official green/blue Career scheme showing under it - the same gap the 737 MAX and Caravan had.
+    /// Same invisible part-backfill, scoped to this SimObject only; no loose textures are copied.
+    /// </summary>
+    private const string Es30SimObjectName = "asobo_es30";
+    private const string C172SimObjectPrefix = "asobo_c172sp";
+
+    /// <summary>ATR 42/72: the official slot's own parts showed over the livery too (tester report).</summary>
+    private const string AtrSimObjectName = "microsoft_atr";
+
+    /// <summary>
     /// Unlike the 737 MAX, the Caravan has no single neutral scheme that covers every activity slot's
     /// parts - "official_static_01" is actually the amphibian/float variant and lacks a texture folder
     /// entirely. Instead, each activity category ships its own plain "&lt;category&gt;_static_01" scheme
@@ -124,7 +135,7 @@ public sealed class PackageBuilder
         var files = new List<PlannedFile>();
         CollectPlannedFiles(request, files);
 
-        var manifest = BuildManifestJson(request.Aircraft.Title, request.Activity, request.Aircraft.SimObjectName);
+        var manifest = BuildManifestJson(request.Aircraft.Title, request.Activity, request.Aircraft.SimObjectName, AnalyzeVariant(request));
 
         return new PackagePreview
         {
@@ -147,8 +158,24 @@ public sealed class PackageBuilder
     {
         var notes = new List<string>();
         var packageFolder = Path.Combine(communityPath, SanitizePackageName(request.PackageName));
+        var vendorName = ResolveVendorName(request);
+        if (!string.Equals(vendorName, request.Aircraft.VendorName, StringComparison.Ordinal))
+        {
+            notes.Add($"MD-11: put the livery in the '{vendorName}' creator folder instead of '{request.Aircraft.VendorName}', because the livery is for that engine.");
+        }
+
+        var variant = AnalyzeVariant(request);
+        if (variant is not null)
+        {
+            notes.Add($"Version: this livery is for {variant.Display} ({(variant.TagsDeclared ? "from its required_tags" : variant.InferredFromTextures ? "worked out from its texture names" : "it declares no required_tags")}).");
+            foreach (var note in variant.Notes)
+            {
+                notes.Add(note);
+            }
+        }
+
         var vendorDestDir = Path.Combine(
-            packageFolder, "simobjects", "airplanes", request.Aircraft.SimObjectName, "liveries", request.Aircraft.VendorName);
+            packageFolder, "simobjects", "airplanes", request.Aircraft.SimObjectName, "liveries", vendorName);
 
         Directory.CreateDirectory(vendorDestDir);
 
@@ -223,9 +250,24 @@ public sealed class PackageBuilder
                 FillMissingOfficialActivityFiles(winningDest, officialActivityFolder, officialActivityFolder, Pc12AirframeDecalMaterialsToHide, notes, backfillLooseFiles: false);
             }
 
+            else if (string.Equals(request.Aircraft.SimObjectName, Es30SimObjectName, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(request.Aircraft.SimObjectName, AtrSimObjectName, StringComparison.OrdinalIgnoreCase) ||
+                     request.Aircraft.SimObjectName.StartsWith(C172SimObjectPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                // ES-30, ATR and the Cessna 172 (its official slots carry their own model.* parts, so a texture-only
+                // livery showed the official paint on the parts it did not cover). Model parts only, like the PC-12: the official slot has no neutral scheme here either.
+                var officialActivityFolder = Path.Combine(request.Aircraft.VendorPath, activity.OfficialFolderName);
+                FillMissingOfficialActivityFiles(winningDest, officialActivityFolder, officialActivityFolder, new HashSet<string>(StringComparer.OrdinalIgnoreCase), notes, backfillLooseFiles: false);
+            }
+
             var activityCfgPath = Path.Combine(winningDest, "livery.cfg");
             if (File.Exists(activityCfgPath))
             {
+                if (string.Equals(request.Aircraft.SimObjectName, AtrSimObjectName, StringComparison.OrdinalIgnoreCase))
+                {
+                    AlignAtrRequiredTags(request, activity, activityCfgPath, notes);
+                }
+
                 if (!activity.IsGenericSlot)
                 {
                     _cfgEditor.SetCareerActivityTags(activityCfgPath, activity.DressingCodes, activity.LicenceTag);
@@ -292,6 +334,7 @@ public sealed class PackageBuilder
             {
                 _cfgEditor.SetLiveryName(drCfgPath, WinningLiveryDisplayName(request.Aircraft.SimObjectName, request.Source.DrFolderName!));
                 AddCareerPriorityTags(request.Aircraft.SimObjectName, drCfgPath, notes);
+                WriteInferredRequiredTags(variant, drCfgPath, notes);
             }
 
             var textureCfgPath = Directory.EnumerateFiles(drDest, "texture.cfg", SearchOption.AllDirectories).FirstOrDefault();
@@ -318,6 +361,7 @@ public sealed class PackageBuilder
             {
                 _cfgEditor.SetLiveryName(cfgPath, WinningLiveryDisplayName(request.Aircraft.SimObjectName, request.Source.BaseFolderName));
                 AddCareerPriorityTags(request.Aircraft.SimObjectName, cfgPath, notes);
+                WriteInferredRequiredTags(variant, cfgPath, notes);
             }
 
             if (string.Equals(request.Aircraft.SimObjectName, B737MaxSimObjectName, StringComparison.OrdinalIgnoreCase))
@@ -328,7 +372,7 @@ public sealed class PackageBuilder
             BackfillBoeing787Parts(request, dest, notes);
         }
 
-        File.WriteAllText(Path.Combine(packageFolder, "manifest.json"), BuildManifestJson(request.Aircraft.Title, request.Activity, request.Aircraft.SimObjectName));
+        File.WriteAllText(Path.Combine(packageFolder, "manifest.json"), BuildManifestJson(request.Aircraft.Title, request.Activity, request.Aircraft.SimObjectName, variant));
         WriteLayoutJson(packageFolder);
 
         return new ApplyResult { PackageFolder = packageFolder, Notes = notes };
@@ -1079,19 +1123,45 @@ public sealed class PackageBuilder
     private static string StripLeadingBang(string name) => name.TrimStart('!');
 
     /// <summary>
-    /// Airbus aircraft whose Career screens were reported picking another livery over ours. A store
+    /// Aircraft whose Career screens were reported picking another livery over ours (the Airbus aircraft
+    /// first, later the 787-10 and the SkySim DC-9). A store
     /// pack that does win names its folder "000000001_...", and Career's documented selection prefers
     /// liveries tagged "Freelance" plus a licence (CAREER_LIVERY_RESEARCH.md section 19). Neither is
     /// confirmed in-game on these aircraft yet. The official A330 is deliberately not here: it was
     /// reported working.
     /// </summary>
-    private static readonly HashSet<string> CareerPriorityAirbusSimObjects = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, CareerPriorityRecipe> CareerPriorityRecipes = BuildCareerPriorityRecipes();
+
+    /// <summary>The Career tags a priority livery gets: the note label, [Specialization] dressing_codes
+    /// and the Licence_* tag that goes after "Freelance".</summary>
+    private sealed record CareerPriorityRecipe(string Label, string DressingCodes, string LicenceTag);
+
+    private static Dictionary<string, CareerPriorityRecipe> BuildCareerPriorityRecipes()
     {
-        "microsoft-a320neo",
-        "microsoft-a321",
-        "a330-900", // LVFR A339
-        Boeing787SimObjectName,
-    };
+        var airbus = new CareerPriorityRecipe("Airbus", "COF-PCC, PRC-PCC", "Licence_Airline"); // passenger transport, airliner charter
+        var dc9Pax = new CareerPriorityRecipe("DC-9", "COF-PCC, PRC-PSO, PRC-PCC", "Licence_Airline");
+        var dc9Cargo = new CareerPriorityRecipe("DC-9", "CAR-PLC, CAR-PCC", "Licence_CargoTransport");
+
+        return new Dictionary<string, CareerPriorityRecipe>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["microsoft-a320neo"] = airbus,
+            ["microsoft-a321"] = airbus,
+            ["a330-900"] = airbus, // LVFR A339
+            [Boeing787SimObjectName] = new CareerPriorityRecipe("Boeing 787", "COF-PCC, PRC-PCC", "Licence_Airline"),
+            // SkySim DC-9 (4 SimObjects). Its official liveries carry only [Specialization] dressing_codes
+            // (no Freelance/Licence tags), so a livery without codes was never eligible in Career and the
+            // game picked another one. Passenger versions get the passenger codes, the "f" freighters the
+            // cargo codes the official liveries use.
+            ["skysim_dc91"] = dc9Pax,
+            ["skysim_dc93"] = dc9Pax,
+            ["skysim_dc91f"] = dc9Cargo,
+            ["skysim_dc93f"] = dc9Cargo,
+            // Microsoft A330 and TFDi MD-11 (beta B03): the "000" folder and name only. Their official
+            // liveries carry no Career tags or dressing codes at all, so none are invented here.
+            [A330SimObjectName] = new CareerPriorityRecipe("A330", string.Empty, string.Empty),
+            [Md11SimObjectName] = new CareerPriorityRecipe("MD-11", string.Empty, string.Empty),
+        };
+    }
 
     /// <summary>
     /// Asobo 787-10 (beta B02). Its official liveries are not just textures: each one ships its own
@@ -1102,24 +1172,24 @@ public sealed class PackageBuilder
     /// </summary>
     private const string Boeing787SimObjectName = "asobo_b787";
 
+    private const string A330SimObjectName = "microsoft-a330";
+    private const string Md11SimObjectName = "tfdi_design_md-11";
+
     /// <summary>The official 787 livery whose model.* set is complete (airframe, tail, all gear).</summary>
     private const string Boeing787DonorFolderName = "boeing";
-
-    private const string AirbusDressingCodes = "COF-PCC, PRC-PCC"; // passenger transport, airliner charter
-    private const string AirbusLicenceTag = "Licence_Airline";
 
     /// <summary>The winning livery's folder name: "!" plus the source folder name - for the Airbus
     /// aircraft above "!000000000_" plus it, which sorts first whether or not the "!" counts. A base
     /// folder kept only as a paint source is never renamed, so fallbacks to it still resolve.</summary>
     private static string WinningLiveryFolderName(string simObjectName, string folderName) =>
-        CareerPriorityAirbusSimObjects.Contains(simObjectName)
+        CareerPriorityRecipes.ContainsKey(simObjectName)
             ? "!000000000_" + StripLeadingBang(folderName)
             : "!" + folderName;
 
     /// <summary>The [General] Name of the winning livery: "!" plus the folder name, or "!000 " plus
     /// it for the Airbus aircraft above.</summary>
     private static string WinningLiveryDisplayName(string simObjectName, string folderName) =>
-        (CareerPriorityAirbusSimObjects.Contains(simObjectName) ? "!000 " : "!") + StripLeadingBang(folderName);
+        (CareerPriorityRecipes.ContainsKey(simObjectName) ? "!000 " : "!") + StripLeadingBang(folderName);
 
     /// <summary>
     /// 787 only: gives a texture-only livery the model.* parts it lacks, copied from the official
@@ -1137,15 +1207,122 @@ public sealed class PackageBuilder
         FillMissingOfficialActivityFiles(winningDest, donor, donor, new HashSet<string>(StringComparer.OrdinalIgnoreCase), notes, backfillLooseFiles: false);
     }
 
-    private void AddCareerPriorityTags(string simObjectName, string liveryCfgPath, List<string> notes)
+    /// <summary>One log line saying what the chosen livery brings, so a report explains a failure
+    /// without asking for the livery's files.</summary>
+    public string DescribeSource(LiverySourceInfo source)
     {
-        if (!CareerPriorityAirbusSimObjects.Contains(simObjectName))
+        try
+        {
+            var folder = source.BaseFolderPath;
+            var cfg = Path.Combine(folder, "livery.cfg");
+            var tags = File.Exists(cfg) ? _cfgEditor.ReadRequiredTags(cfg) : null;
+            var parts = Directory.EnumerateDirectories(folder, "model.*").Select(Path.GetFileName).ToList();
+            var textures = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                .Where(f => f.EndsWith(".ktx2", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".dds", StringComparison.OrdinalIgnoreCase))
+                .Select(f => Path.GetFileName(f)!.Split('.')[0].ToLowerInvariant())
+                .Distinct()
+                .ToList();
+            return $"Source livery '{source.BaseFolderName}': required_tags='{tags ?? "(none)"}', " +
+                   $"model parts={(parts.Count == 0 ? "none" : string.Join(",", parts))}, " +
+                   $"{textures.Count} textures ({string.Join(",", textures.Take(12))}{(textures.Count > 12 ? ",..." : string.Empty)}).";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"Source livery '{source.BaseFolderName}': couldn't be read for the log ({ex.Message}).";
+        }
+    }
+
+    private static readonly LiveryVariantAnalyzer VariantAnalyzer = new();
+
+    /// <summary>A330 / MD-11 only (null for every other aircraft): the versions the livery is for.</summary>
+    private static VariantAnalysis? AnalyzeVariant(ApplyLiveryRequest request) =>
+        VariantAnalyzer.Analyze(request.Aircraft.SimObjectName, request.Source.BaseFolderPath);
+
+    /// <summary>MD-11 only: a livery with no required_tags whose textures show which version it is gets
+    /// that version written, so Career stops offering it for the versions its textures don't fit
+    /// (a passenger plane looking for the cargo textures is left white).</summary>
+    private void WriteInferredRequiredTags(VariantAnalysis? variant, string liveryCfgPath, List<string> notes)
+    {
+        if (variant is { InferredFromTextures: true, RequiredTagsToWrite: { Length: > 0 } tags })
+        {
+            _cfgEditor.SetRequiredTags(liveryCfgPath, tags);
+            notes.Add($"MD-11: the livery had no required_tags; added required_tags = \"{tags}\" from its texture names.");
+        }
+    }
+
+    /// <summary>
+    /// MD-11 only. The official liveries live in four creator folders, one per creator and engine
+    /// (hangar226_ge, hangar226_pw, hues_ge, hues_pw). A livery that is for one engine goes to the
+    /// folder of the same creator whose suffix is that engine, when it exists. Anything else keeps the
+    /// folder the person chose.
+    /// </summary>
+    private static string ResolveVendorName(ApplyLiveryRequest request)
+    {
+        var chosen = request.Aircraft.VendorName;
+        if (!string.Equals(request.Aircraft.SimObjectName, Md11SimObjectName, StringComparison.OrdinalIgnoreCase))
+        {
+            return chosen;
+        }
+
+        var versions = AnalyzeVariant(request)?.CoveredVersions;
+        if (versions is null || versions.Count == 0)
+        {
+            return chosen;
+        }
+
+        var engine = versions.All(v => v.EndsWith(" GE", StringComparison.Ordinal)) ? "ge"
+            : versions.All(v => v.EndsWith(" PW", StringComparison.Ordinal)) ? "pw"
+            : null;
+        var underscore = chosen.LastIndexOf('_');
+        if (engine is null || underscore < 0 || string.Equals(chosen[(underscore + 1)..], engine, StringComparison.OrdinalIgnoreCase))
+        {
+            return chosen;
+        }
+
+        var candidate = chosen[..underscore] + "_" + engine;
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(request.Aircraft.VendorPath));
+        return parent is not null && Directory.Exists(Path.Combine(parent, candidate)) ? candidate : chosen;
+    }
+
+    /// <summary>
+    /// ATR only. A livery made for the passenger ATR carries the passenger required_tags, so put into the
+    /// cargo slot it was never offered for the freighter and Career picked another livery. The slot keeps
+    /// the required_tags of the official livery it replaces.
+    /// </summary>
+    private void AlignAtrRequiredTags(ApplyLiveryRequest request, AircraftActivityInfo activity, string liveryCfgPath, List<string> notes)
+    {
+        var officialCfg = Path.Combine(request.Aircraft.VendorPath, activity.OfficialFolderName, "livery.cfg");
+        if (!File.Exists(officialCfg))
         {
             return;
         }
 
-        _cfgEditor.SetCareerActivityTags(liveryCfgPath, AirbusDressingCodes, AirbusLicenceTag);
-        notes.Add($"{(string.Equals(simObjectName, Boeing787SimObjectName, StringComparison.OrdinalIgnoreCase) ? "Boeing 787" : "Airbus")}: added the Career tags (Freelance, {AirbusLicenceTag}; {AirbusDressingCodes}) and the '000' sort prefix to the winning livery.");
+        var wanted = _cfgEditor.ReadRequiredTags(officialCfg);
+        var current = _cfgEditor.ReadRequiredTags(liveryCfgPath);
+        if (string.IsNullOrWhiteSpace(wanted) || string.Equals(wanted.Trim(), current?.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _cfgEditor.SetRequiredTags(liveryCfgPath, wanted.Trim());
+        notes.Add($"ATR: set required_tags = \"{wanted.Trim()}\" (the official '{activity.OfficialFolderName}' slot's own) - the livery had \"{current ?? "(none)"}\".");
+    }
+
+    private void AddCareerPriorityTags(string simObjectName, string liveryCfgPath, List<string> notes)
+    {
+        if (!CareerPriorityRecipes.TryGetValue(simObjectName, out var recipe))
+        {
+            return;
+        }
+
+        if (recipe.DressingCodes.Length == 0)
+        {
+            notes.Add($"{recipe.Label}: used the '000' folder name and sort prefix on the winning livery (no Career tags are added for this aircraft).");
+            return;
+        }
+
+        _cfgEditor.SetCareerActivityTags(liveryCfgPath, recipe.DressingCodes, recipe.LicenceTag);
+        notes.Add($"{recipe.Label}: added the Career tags (Freelance, {recipe.LicenceTag}; {recipe.DressingCodes}) and the '000' sort prefix to the winning livery.");
     }
 
     private void CollectPlannedFiles(ApplyLiveryRequest request, List<PlannedFile> files)
@@ -1159,7 +1336,7 @@ public sealed class PackageBuilder
                 var relativeToSource = Path.GetRelativePath(sourceFolder, file);
                 var relativePath = Path.Combine(
                     "simobjects", "airplanes", request.Aircraft.SimObjectName, "liveries",
-                    request.Aircraft.VendorName, destFolderName, relativeToSource);
+                    ResolveVendorName(request), destFolderName, relativeToSource);
                 files.Add(new PlannedFile
                 {
                     RelativePath = relativePath.Replace(Path.DirectorySeparatorChar, '/'),
@@ -1219,7 +1396,7 @@ public sealed class PackageBuilder
         }
     }
 
-    private static string BuildManifestJson(string aircraftTitle, AircraftActivityInfo? activity, string? simObjectName)
+    private static string BuildManifestJson(string aircraftTitle, AircraftActivityInfo? activity, string? simObjectName, VariantAnalysis? variant = null)
     {
         var titleSuffix = activity is null ? string.Empty : $" - {activity.DisplayName}";
         var manifest = new
@@ -1244,12 +1421,16 @@ public sealed class PackageBuilder
             career_activity = activity?.ActivityKey ?? "",
             career_activity_display = activity?.DisplayName ?? "",
             career_activity_folder = activity?.OfficialFolderName ?? "",
+            // A330 / MD-11 only: which aircraft versions the livery covers, so a livery for one version
+            // doesn't replace the package of another version.
+            career_variant = variant?.Key ?? "",
+            career_variant_display = variant?.Display ?? "",
         };
 
         return JsonSerializer.Serialize(manifest, JsonOptions);
     }
 
-    private static void WriteLayoutJson(string packageFolder)
+    public static void WriteLayoutJson(string packageFolder)
     {
         var simobjectsDir = Path.Combine(packageFolder, "simobjects");
         var content = new List<object>();

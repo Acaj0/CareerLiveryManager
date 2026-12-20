@@ -13,13 +13,10 @@ public sealed class AircraftGatingTests
     /// <summary>Real activity-supported aircraft without a fix of their own, plus a non-activity one.</summary>
     public static TheoryData<string> AircraftWithoutAFix => new()
     {
-        "asobo_c172sp",
-        "asobo_c172sp_as1000",
         "asobo_at802",
         "asobo_h125",
         "asobo_xcub",
         "asobo_cl415",
-        "asobo_es30",
         "asobo_longitude",
     };
 

@@ -319,6 +319,18 @@ public sealed class SetupValidatorTests : IDisposable
     }
 
     [Fact]
+    public void S06_CommunityRenamedInsideMsfsRoot_WithNoPlainCommunityThere_IsNotFlagged()
+    {
+        var (root, official, plain) = Install();
+        Directory.Delete(plain, recursive: true);
+        var renamed = Path.Combine(root, "Community2024");
+        Directory.CreateDirectory(renamed);
+        var userCfg = new UserCfgInfo("UserCfg.opt", "Steam", root);
+
+        Assert.DoesNotContain("S06", Ids(_validator.Validate(official, renamed, userCfg)));
+    }
+
+    [Fact]
     public void S06_GameMovedToAnotherDrive_OfficialAndCommunityBothStale_FixesBoth()
     {
         var oldInstall = Install(name: "old-drive");

@@ -21,6 +21,8 @@ public sealed partial class ApplyLiveryViewModel : ObservableObject, IDisposable
     private readonly LogService _log;
     private readonly AppConfig _config;
     private readonly ArchiveExtractor _archiveExtractor = new();
+    private readonly LiveryVariantAnalyzer _variantAnalyzer = new();
+    private readonly CompetingLiveryScanner _competingScanner = new();
 
     /// <summary>The temporary folder a dropped .zip was extracted to; the chosen livery is read from here
     /// until another livery replaces it or the screen is left.</summary>
@@ -65,6 +67,15 @@ public sealed partial class ApplyLiveryViewModel : ObservableObject, IDisposable
     /// <summary>The livery looks like it belongs to another aircraft (or its aircraft can't be told).</summary>
     [ObservableProperty]
     private string _aircraftWarning = string.Empty;
+
+    /// <summary>A330 / MD-11 only: which aircraft version(s) the chosen livery is for, and any other
+    /// liveries in Community that Career might pick instead. Empty for every other aircraft.</summary>
+    [ObservableProperty]
+    private string _variantNote = string.Empty;
+
+    /// <summary>Set with the preview: other liveries that may be shown instead of this one.</summary>
+    [ObservableProperty]
+    private string _orderWarning = string.Empty;
 
     [ObservableProperty]
     private PackagePreview? _preview;
@@ -146,6 +157,69 @@ public sealed partial class ApplyLiveryViewModel : ObservableObject, IDisposable
         AircraftWarning = value is null
             ? string.Empty
             : LiverySourceInspector.DescribeAircraftMismatch(value.DetectedSimObjectName, Aircraft.SimObjectName) ?? string.Empty;
+        VariantNote = value is null ? string.Empty : DescribeVariant(value);
+    }
+
+    private VariantAnalysis? AnalyzeVariant(LiverySourceInfo livery)
+    {
+        try
+        {
+            return _variantAnalyzer.Analyze(Aircraft.SimObjectName, livery.BaseFolderPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Error($"Couldn't work out which aircraft version '{livery.BaseFolderName}' is for.", ex);
+            return null;
+        }
+    }
+
+    /// <summary>The Community packages of this app that applying this livery will replace: the ones for the
+    /// exact same set of aircraft versions (a livery for another version is left alone).</summary>
+    private List<InstalledPackageInfo> PackagesReplacedForVariant(VariantAnalysis analysis) =>
+        _installedPackagesManager.List(_config.CommunityPath)
+            .Where(p => string.Equals(p.AircraftSimObjectName, Aircraft.SimObjectName, StringComparison.OrdinalIgnoreCase))
+            .Where(p => p.HasVariant && string.Equals(p.VariantKey, analysis.Key, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+    private string DescribeVariant(LiverySourceInfo livery)
+    {
+        var analysis = AnalyzeVariant(livery);
+        if (analysis is null)
+        {
+            return string.Empty;
+        }
+
+        var text = new System.Text.StringBuilder($"This livery is for: {analysis.Display}. ");
+        foreach (var note in analysis.Notes)
+        {
+            text.Append(note).Append(' ');
+        }
+
+        text.Append("Your Career aircraft must be one of these versions for it to show up. ");
+        text.Append("A livery for a different version is installed separately and doesn't replace this one.");
+        if (string.Equals(Aircraft.SimObjectName, "tfdi_design_md-11", StringComparison.OrdinalIgnoreCase))
+        {
+            text.Append(" Either engine entry works: the app uses the folder for the livery's own engine.");
+        }
+
+        try
+        {
+            var replaced = PackagesReplacedForVariant(analysis).Select(p => p.PackageFolder).ToList();
+            var overlaps = _competingScanner.FindOverlapping(_config.CommunityPath, Aircraft.SimObjectName, analysis, replaced);
+            var warning = CompetingLiveryScanner.DescribeOverlaps(overlaps);
+            if (warning.Length > 0)
+            {
+                text.Append("\n\n").Append(warning);
+            }
+
+            _log.Info($"Version check for '{livery.BaseFolderName}' on {Aircraft.SimObjectName}: for {analysis.Display}; {overlaps.Count} other livery(ies) for the same version(s) in Community.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Error("Couldn't scan the Community folder for other liveries of this aircraft.", ex);
+        }
+
+        return text.ToString();
     }
 
     partial void OnUseDynamicRegistrationChanged(bool value) => Preview = null;
@@ -157,6 +231,7 @@ public sealed partial class ApplyLiveryViewModel : ObservableObject, IDisposable
         {
             PreviewSummary = string.Empty;
             DiskSpaceWarning = string.Empty;
+            OrderWarning = string.Empty;
         }
     }
 
@@ -324,6 +399,29 @@ public sealed partial class ApplyLiveryViewModel : ObservableObject, IDisposable
         PreviewSummary = $"{preview.FileCount:N0} {(preview.FileCount == 1 ? "file" : "files")} · {FileSizeFormatter.Format(preview.TotalBytes)}";
         DiskSpaceWarning = DescribeDiskSpace(DiskSpaceChecker.Check(_config.CommunityPath, preview.TotalBytes));
         Preview = preview;
+        OrderWarning = DescribeOrder(preview);
+    }
+
+    private string DescribeOrder(PackagePreview preview)
+    {
+        try
+        {
+            var replaced = PackagesToReplace().Select(p => p.PackageFolder).Append(preview.PackageFolder).ToList();
+            var ahead = _competingScanner.FindAhead(
+                _config.CommunityPath, Aircraft.SimObjectName, preview.WinningLiveryName, Activity is not null,
+                AnalyzeVariant(SelectedLivery!), replaced, Aircraft.VendorName);
+            foreach (var e in ahead.Take(10))
+            {
+                _log.Info($"May win over '{preview.WinningLiveryName}' on {Aircraft.SimObjectName}: folder '{e.Folder}', name '{e.Name}', package '{e.PackageFolderName}'.");
+            }
+
+            return CompetingLiveryScanner.DescribeAhead(ahead, Activity is not null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Error("Couldn't check the Community folder for liveries that would win over this one.", ex);
+            return string.Empty;
+        }
     }
 
     private static string DescribeDiskSpace(DiskSpaceCheck check)
@@ -376,12 +474,10 @@ public sealed partial class ApplyLiveryViewModel : ObservableObject, IDisposable
             // activity* (a Cargo Transport livery must never remove a Flightseeing one on the same
             // plane - see CAREER_LIVERY_RESEARCH.md section 19), so it can be replaced instead of
             // left behind.
-            var previousPackages = _installedPackagesManager.List(_config.CommunityPath)
-                .Where(p => string.Equals(p.AircraftSimObjectName, Aircraft.SimObjectName, StringComparison.OrdinalIgnoreCase))
-                .Where(p => Activity is null
-                    ? !p.HasActivity || IsLeftoverPc12RolePackage(p)
-                    : string.Equals(p.ActivityKey, Activity.ActivityKey, StringComparison.OrdinalIgnoreCase))
-                .ToList();
+            // A330 / MD-11: only a package for the exact same aircraft version(s) is replaced - a cargo livery
+            // must not remove the passenger one. Packages made by an older app version have no version
+            // recorded and are never removed here; the Apply screen warns about them instead.
+            var previousPackages = PackagesToReplace();
 
             if (previousPackages.Count > 0)
             {
@@ -397,6 +493,8 @@ public sealed partial class ApplyLiveryViewModel : ObservableObject, IDisposable
             }
 
             var request = BuildRequest();
+            // Logged before applying, so a report has it even when Apply fails.
+            _log.Info(_packageBuilder.DescribeSource(request.Source));
             var applyResult = await Task.Run(() => _packageBuilder.ApplyWithNotes(request, _config.CommunityPath));
             var packageFolder = applyResult.PackageFolder;
 
@@ -416,6 +514,12 @@ public sealed partial class ApplyLiveryViewModel : ObservableObject, IDisposable
             var activityNote = Activity is null ? string.Empty : $", activity='{Activity.ActivityKey}'";
             _log.Info($"Livery applied: aircraft='{Aircraft.Title}' ({Aircraft.SimObjectName}){activityNote}, " +
                       $"livery='{SelectedLivery.BaseFolderName}', useDr={UseDynamicRegistration}, package='{packageFolder}'.");
+            foreach (var kept in _installedPackagesManager.List(_config.CommunityPath)
+                         .Where(p => string.Equals(p.AircraftSimObjectName, Aircraft.SimObjectName, StringComparison.OrdinalIgnoreCase))
+                         .Where(p => !string.Equals(Path.GetFullPath(p.PackageFolder), Path.GetFullPath(packageFolder), StringComparison.OrdinalIgnoreCase)))
+            {
+                _log.Info($"  -> Kept another package of this app for this aircraft: '{kept.PackageFolder}' (activity='{kept.ActivityKey}', version='{kept.VariantKey}').");
+            }
             foreach (var note in applyResult.Notes)
             {
                 _log.Info($"  -> {note}");
@@ -467,6 +571,25 @@ public sealed partial class ApplyLiveryViewModel : ObservableObject, IDisposable
     // the official role slots.
     private bool IsLeftoverPc12RolePackage(InstalledPackageInfo package) =>
         package.HasActivity && string.Equals(Aircraft.SimObjectName, "microsoft_pc12_ngx", StringComparison.OrdinalIgnoreCase);
+
+    // The ATR used to be handled as a single-livery aircraft (one "!" folder, no activity). Such a package
+    // from an older app version stays on top of the new role cards, so applying a role replaces it too.
+    private bool IsLeftoverAtrPlainPackage(InstalledPackageInfo package) =>
+        !package.HasActivity && string.Equals(Aircraft.SimObjectName, "microsoft_atr", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>This app's packages that applying the selected livery replaces.</summary>
+    private List<InstalledPackageInfo> PackagesToReplace()
+    {
+            var variantAnalysis = AnalyzeVariant(SelectedLivery);
+            return variantAnalysis is not null
+                ? PackagesReplacedForVariant(variantAnalysis)
+                : _installedPackagesManager.List(_config.CommunityPath)
+                    .Where(p => string.Equals(p.AircraftSimObjectName, Aircraft.SimObjectName, StringComparison.OrdinalIgnoreCase))
+                    .Where(p => Activity is null
+                        ? !p.HasActivity || IsLeftoverPc12RolePackage(p)
+                        : string.Equals(p.ActivityKey, Activity.ActivityKey, StringComparison.OrdinalIgnoreCase) || IsLeftoverAtrPlainPackage(p))
+                    .ToList();
+    }
 
     private void RefreshSimRunning() => IsSimRunning = _simProcessChecker.IsSimRunning();
 

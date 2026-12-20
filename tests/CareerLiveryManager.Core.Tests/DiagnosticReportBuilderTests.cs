@@ -78,8 +78,8 @@ public sealed class DiagnosticReportBuilderTests : IDisposable
         Assert.Equal(
             new[]
             {
-                "aircraft.txt", "app.log", "config.json", "installed-packages/career-livery-c172-cargo/layout-summary.txt",
-                "installed-packages/career-livery-c172-cargo/manifest.json", "setup-validation.txt", "summary.txt", "usercfg-packages-path.txt",
+                "aircraft.txt", "app.log", "community-liveries.txt", "config.json", "installed-packages/career-livery-c172-cargo/layout-summary.txt",
+                "installed-packages/career-livery-c172-cargo/manifest.json", "livery-ranking.txt", "setup-validation.txt", "summary.txt", "usercfg-packages-path.txt",
             },
             files.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
     }
