@@ -2,6 +2,9 @@
 
 This file always lists every release, newest first, with a link to that version's full notes in [`docs/changelog/`](docs/changelog). Bookmark this page - it's the one link that always shows the current state.
 
+## [v1.3.8](docs/changelog/v1.3.8.md)
+- Added: "Raise priority" for Career-role packages, and a conflict warning on Installed packages. Fixed: every Career role takes the official slot's required tags (apply your livery again).
+
 ## [v1.3.7](docs/changelog/v1.3.7.md)
 - Added: "Not working? Raise priority" button on the Installed packages screen; SkySim DC-9 (4 models), ATR roles, Saab 340B passenger/cargo and A330/MD-11 per-version packages; invisible part fill-in for the ES-30 and Cessna 172. Fixed: ATR cargo tags, leftover ATR packages, false Community-folder warning. Apply your liveries again after updating.
 

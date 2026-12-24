@@ -30,6 +30,4 @@ public sealed class InstalledPackageInfo
     /// <summary>How far "Raise priority" has pushed the package: 0 (as made), 1 or 2.</summary>
     public int PriorityLevel { get; init; }
 
-    /// <summary>Packages for a Career role keep the official slot folder name, so they can't be raised.</summary>
-    public bool CanRaisePriority => !HasActivity;
 }

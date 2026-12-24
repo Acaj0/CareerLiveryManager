@@ -263,10 +263,7 @@ public sealed class PackageBuilder
             var activityCfgPath = Path.Combine(winningDest, "livery.cfg");
             if (File.Exists(activityCfgPath))
             {
-                if (string.Equals(request.Aircraft.SimObjectName, AtrSimObjectName, StringComparison.OrdinalIgnoreCase))
-                {
-                    AlignAtrRequiredTags(request, activity, activityCfgPath, notes);
-                }
+                AlignSlotRequiredTags(request, activity, activityCfgPath, notes);
 
                 if (!activity.IsGenericSlot)
                 {
@@ -1285,11 +1282,12 @@ public sealed class PackageBuilder
     }
 
     /// <summary>
-    /// ATR only. A livery made for the passenger ATR carries the passenger required_tags, so put into the
-    /// cargo slot it was never offered for the freighter and Career picked another livery. The slot keeps
-    /// the required_tags of the official livery it replaces.
+    /// Every Career role slot. A livery made for one version (a passenger ATR or Caravan) carries that
+    /// version's required_tags, so put into the cargo slot it was never offered for the freighter and Career
+    /// picked another livery. The slot keeps the required_tags of the official livery it replaces, when
+    /// that livery.cfg is on disk.
     /// </summary>
-    private void AlignAtrRequiredTags(ApplyLiveryRequest request, AircraftActivityInfo activity, string liveryCfgPath, List<string> notes)
+    private void AlignSlotRequiredTags(ApplyLiveryRequest request, AircraftActivityInfo activity, string liveryCfgPath, List<string> notes)
     {
         var officialCfg = Path.Combine(request.Aircraft.VendorPath, activity.OfficialFolderName, "livery.cfg");
         if (!File.Exists(officialCfg))
@@ -1305,7 +1303,7 @@ public sealed class PackageBuilder
         }
 
         _cfgEditor.SetRequiredTags(liveryCfgPath, wanted.Trim());
-        notes.Add($"ATR: set required_tags = \"{wanted.Trim()}\" (the official '{activity.OfficialFolderName}' slot's own) - the livery had \"{current ?? "(none)"}\".");
+        notes.Add($"Set required_tags = \"{wanted.Trim()}\" (the official '{activity.OfficialFolderName}' slot's own) - the livery had \"{current ?? "(none)"}\".");
     }
 
     private void AddCareerPriorityTags(string simObjectName, string liveryCfgPath, List<string> notes)

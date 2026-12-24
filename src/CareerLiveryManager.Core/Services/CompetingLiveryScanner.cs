@@ -183,6 +183,43 @@ public sealed class CompetingLiveryScanner
             .ToList();
     }
 
+    /// <summary>Community liveries that may show instead of an installed package of this app: the same Career
+    /// slot, or a livery that comes before it by creator folder, then folder or name. A clue, not proof.</summary>
+    public static IReadOnlyList<CommunityLiveryEntry> RivalsFor(
+        IReadOnlyList<CommunityLiveryEntry> all, string packageFolder, string simObjectName, bool isActivitySlot)
+    {
+        var packageName = Path.GetFileName(Path.TrimEndingDirectorySeparator(packageFolder));
+        var sameAircraft = all.Where(e => string.Equals(e.SimObjectName, simObjectName, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        // The package's best-placed livery: its "!" or slot folder in the creator folder that sorts first.
+        var mine = sameAircraft
+            .Where(e => string.Equals(e.PackageFolderName, packageName, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(e => e.Vendor, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(e => e.Folder, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (mine.Count == 0)
+        {
+            return [];
+        }
+
+        var best = mine[0];
+        var slots = mine.Select(e => e.Folder).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = best.Name ?? best.Folder;
+
+        return sameAircraft
+            .Where(e => !string.Equals(e.PackageFolderName, packageName, StringComparison.OrdinalIgnoreCase))
+            // Another role of this app never competes with this one.
+            .Where(e => !(isActivitySlot && e.IsCareerLiveryManager))
+            .Where(e => best.Coverage is null || e.Coverage is null || e.Coverage.CoveredVersions.Any(best.Coverage.CoveredVersions.Contains))
+            .Where(e => (isActivitySlot && slots.Contains(e.Folder)) ||
+                        SortsBefore(e.Vendor, best.Vendor) ||
+                        (string.Equals(e.Vendor, best.Vendor, StringComparison.OrdinalIgnoreCase) &&
+                         (SortsBefore(e.Folder, best.Folder) || SortsBefore(e.Name ?? e.Folder, name))))
+            .OrderBy(e => e.Vendor, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(e => e.Folder, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     /// <summary>The warning for <see cref="FindAhead"/>'s result, or empty.</summary>
     public static string DescribeAhead(IReadOnlyList<CommunityLiveryEntry> ahead, bool isActivitySlot)
     {

@@ -36,9 +36,13 @@ public sealed partial class InstalledPackageItem : ObservableObject
     [ObservableProperty]
     private int _priorityLevel;
 
-    public bool CanRaisePriority => Info.CanRaisePriority;
-    public bool CanRaise => Info.CanRaisePriority && PriorityLevel < PriorityBooster.MaxLevel;
-    public bool CanReset => Info.CanRaisePriority && PriorityLevel > 0;
+    public bool CanRaise => PriorityLevel < PriorityBooster.MaxLevel;
+    public bool CanReset => PriorityLevel > 0;
+
+    /// <summary>"2 other liveries may show instead of yours: ..." - empty when none was found.</summary>
+    public string RivalText { get; init; } = string.Empty;
+    public string RivalDetails { get; init; } = string.Empty;
+    public bool HasRivals => RivalText.Length > 0;
     public string PriorityText => PriorityLevel == 0 ? "Priority: normal" : $"Priority: raised ({PriorityLevel} of {PriorityBooster.MaxLevel})";
 }
 
@@ -84,9 +88,19 @@ public sealed partial class InstalledPackagesViewModel : ObservableObject
             .ThenBy(p => p.Title, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        var community = ScanCommunity();
         foreach (var package in ordered)
         {
-            Packages.Add(new InstalledPackageItem(package));
+            var rivals = CompetingLiveryScanner.RivalsFor(community, package.PackageFolder, package.AircraftSimObjectName, package.HasActivity);
+            var packages = rivals.Select(r => r.PackageFolderName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            Packages.Add(new InstalledPackageItem(package)
+            {
+                RivalText = rivals.Count == 0
+                    ? string.Empty
+                    : $"{rivals.Count} other {(rivals.Count == 1 ? "livery" : "liveries")} may show instead of yours, from: " +
+                      string.Join(", ", packages.Take(3)) + (packages.Count > 3 ? $" and {packages.Count - 3} more" : string.Empty),
+                RivalDetails = string.Join(Environment.NewLine, rivals.Take(25).Select(r => $"{r.Name ?? r.Folder}  -  {r.PackageFolderName}")),
+            });
         }
 
         var aircraftCount = ordered.Select(p => p.AircraftSimObjectName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
@@ -94,6 +108,19 @@ public sealed partial class InstalledPackagesViewModel : ObservableObject
             ? string.Empty
             : $"{ordered.Count} {(ordered.Count == 1 ? "package" : "packages")} · {aircraftCount} aircraft";
         OnPropertyChanged(nameof(IsEmpty));
+    }
+
+    private IReadOnlyList<CommunityLiveryEntry> ScanCommunity()
+    {
+        try
+        {
+            return new CompetingLiveryScanner().ListCommunityLiveries(_config.CommunityPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Error("Couldn't check the Community folder for liveries that compete with this app's.", ex);
+            return [];
+        }
     }
 
     [RelayCommand]

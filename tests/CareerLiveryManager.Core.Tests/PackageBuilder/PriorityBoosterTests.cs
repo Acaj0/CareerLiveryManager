@@ -100,18 +100,46 @@ public sealed class PriorityBoosterTests
     }
 
     [Fact]
-    public void Raise_RefusesCareerRolePackages()
+    public void Raise_CareerRole_AddsACopyAndKeepsTheSlot_ResetRemovesIt()
     {
         using var s = new ApplyScenario("asobo_es30");
         s.AddOfficialSlotWithParts("commercial_freelance_01");
-        s.AddSourceLivery("Qantas");
+        s.AddSourceLivery("Qantas", fallback1: @"..\..\_common\texture");
         var activity = new CareerActivityDetector().DetectActivities(s.VendorPath, "asobo_es30").Single();
         s.Apply("Qantas", activity);
+        var booster = new PriorityBooster();
 
-        var result = new PriorityBooster().Raise(s.PackageFolder());
+        var raised = booster.Raise(s.PackageFolder());
 
-        Assert.False(result.Success);
-        Assert.Contains("Career role", result.Message);
+        Assert.True(raised.Success);
+        Assert.Equal(2, raised.Level);
+        Assert.True(Directory.Exists(Path.Combine(s.DestVendor(), "commercial_freelance_01")));
+        var copy = Path.Combine(Vendors(s), PriorityBooster.BoostVendor, "!000000000_commercial_freelance_01");
+        Assert.Contains("Freelance", File.ReadAllText(Path.Combine(copy, "livery.cfg")));
+        Assert.Contains(@"..\..\..\asobo\_common\texture", File.ReadAllText(Path.Combine(copy, "texture", "texture.cfg")));
+        Assert.Contains($"{PriorityBooster.BoostVendor}/", File.ReadAllText(Path.Combine(s.PackageFolder(), "layout.json")));
+
+        Assert.True(booster.Reset(s.PackageFolder()).Success);
+        Assert.Equal(new[] { "asobo" }, VendorNames(s));
+    }
+
+    [Fact]
+    public void Rivals_EarlierCreatorIsListed_UntilThePackageIsRaised()
+    {
+        using var s = Installed();
+        var other = Path.Combine(s.Community, "other", "SimObjects", "Airplanes", s.SimObject, "liveries", "alxcpt", "Delta");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "livery.cfg"), "[GENERAL]\nName=\"Delta\"\n");
+        IReadOnlyList<CommunityLiveryEntry> Rivals() => CompetingLiveryScanner.RivalsFor(
+            new CompetingLiveryScanner().ListCommunityLiveries(s.Community), s.PackageFolder(), s.SimObject, isActivitySlot: false);
+
+        Assert.Equal("Delta", Assert.Single(Rivals()).Folder);
+
+        var booster = new PriorityBooster();
+        booster.Raise(s.PackageFolder());
+        booster.Raise(s.PackageFolder());
+
+        Assert.Empty(Rivals());
     }
 
     [Fact]
@@ -136,7 +164,6 @@ public sealed class PriorityBoosterTests
         var info = new InstalledPackagesManager().List(s.Community).Single();
 
         Assert.Equal(1, info.PriorityLevel);
-        Assert.True(info.CanRaisePriority);
     }
 }
 
@@ -182,7 +209,7 @@ public sealed class StableFixesTests
         var cfg = File.ReadAllText(Path.Combine(s.DestVendor(), "72600_cargo_freelance_01", "livery.cfg"));
         Assert.Contains("atr72600f", cfg);
         Assert.DoesNotContain("default72600", cfg);
-        Assert.Contains(result.Notes, n => n.StartsWith("ATR: set required_tags"));
+        Assert.Contains(result.Notes, n => n.StartsWith("Set required_tags"));
     }
 
     [Fact]
